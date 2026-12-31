@@ -1,0 +1,95 @@
+name: build-unraid-bundles
+
+on:
+  workflow_dispatch:
+    inputs:
+      unraid_version:
+        description: "Unraid version to build (e.g. 7.4.1), or 'latest'"
+        required: false
+        default: "latest"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/build-unraid.yml"
+      - "scripts/**"
+      - "unraid/**"
+      - "driver-unraid/**"
+  schedule:
+    - cron: "23 6 * * *"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc bison flex libelf-dev libssl-dev kmod \
+            p7zip-full jq curl xz-utils python3 ca-certificates
+
+      - name: Resolve target Unraid version
+        id: resolve
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.unraid_version }}
+        run: |
+          set -e
+          V="${INPUT_VERSION:-latest}"
+          if [ "$V" = "latest" ]; then
+            V="$(curl -fsSL https://releases.unraid.net/json | jq -r '.[0].version')"
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Target Unraid version: $V"
+
+      - name: Build per-kernel bundle
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -e
+          scripts/build-unraid-bundle.sh "$VERSION" dist
+          KREL="$(ls dist/pm80xx-tachyon-*.tar.gz | sed 's#.*/pm80xx-tachyon-##; s#\.tar\.gz$##' | head -1)"
+          test -n "$KREL"
+          echo "KREL=$KREL" >> "$GITHUB_ENV"
+          echo "Kernel release: $KREL"
+
+      - name: Publish kernel bundle release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view "$KREL" >/dev/null 2>&1 || \
+            gh release create "$KREL" --title "pm80xx_tachyon for $KREL" \
+              --notes "Prebuilt pm80xx_tachyon module for Unraid kernel \`$KREL\` (11f8:8072)."
+          gh release upload "$KREL" \
+            "dist/pm80xx-tachyon-$KREL.tar.gz" \
+            "dist/pm80xx-tachyon-$KREL.tar.gz.sha256" \
+            --clobber
+
+      - name: Build plugin with release feed
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -e
+          FEED="https://github.com/${GITHUB_REPOSITORY}/releases/download"
+          PURL="https://github.com/${GITHUB_REPOSITORY}/releases/download/plugin/pm80xx-tachyon.plg"
+          unraid/build-plugin.sh \
+            --bundle "dist/pm80xx-tachyon-$KREL.tar.gz" \
+            --feed-base "$FEED" \
+            --plugin-url "$PURL" \
+            --version "$VERSION" \
+            --out dist/pm80xx-tachyon.plg
+
+      - name: Publish plugin release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          gh release view plugin >/dev/null 2>&1 || \
+            gh release create plugin --title "pm80xx-tachyon plugin" \
+              --notes "Install URL: https://github.com/${GITHUB_REPOSITORY}/releases/download/plugin/pm80xx-tachyon.plg"
+          gh release upload plugin dist/pm80xx-tachyon.plg --clobber

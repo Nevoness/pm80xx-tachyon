@@ -1,0 +1,47 @@
+<?xml version="1.0" standalone="yes"?>
+<PLUGIN name="pm80xx-tachyon" author="pm80xx-tachyon contributors" version="@PLUGIN_VERSION@" pluginURL="@PLUGIN_URL@" min="7.3.0">
+  <CHANGES>
+###@PLUGIN_VERSION@
+- Initial package: out-of-tree pm80xx_tachyon for the Dell/Microsemi ASA-80165H (PM8072, 11f8:8072).
+- Bundled module for 6.18.64-Unraid (Unraid 7.4.1).
+- Per-kernel bundle download support via FEED_BASE in /boot/config/plugins/pm80xx-tachyon/pm80xx-tachyon.cfg.
+- Fails open on a kernel with no matching bundle; does not block boot.
+  </CHANGES>
+
+  <FILE Run="/bin/bash">
+    <INLINE>
+PDIR=/boot/config/plugins/pm80xx-tachyon
+mkdir -p "$PDIR/bundles"
+TMPBOOT=$(mktemp /tmp/pm80xx-tachyon-boot.XXXXXX)
+echo '@BOOT_B64@' | base64 -d &gt; "$TMPBOOT"
+if [ ! -f "$PDIR/boot.sh" ] || ! cmp -s "$TMPBOOT" "$PDIR/boot.sh"; then
+  cp -f "$TMPBOOT" "$PDIR/boot.sh"
+  chmod 0755 "$PDIR/boot.sh"
+fi
+rm -f "$TMPBOOT"
+if [ ! -f "$PDIR/pm80xx-tachyon.cfg" ]; then
+  echo 'FEED_BASE="@DEFAULT_FEED_BASE@"' &gt; "$PDIR/pm80xx-tachyon.cfg"
+fi
+if [ ! -f "$PDIR/bundles/pm80xx-tachyon-@BUNDLE_KVER@.tar.gz" ]; then
+  TMPB=$(mktemp /tmp/pm80xx-tachyon-bundle.XXXXXX)
+  echo '@BUNDLE_B64@' | base64 -d &gt; "$TMPB"
+  mv "$TMPB" "$PDIR/bundles/pm80xx-tachyon-@BUNDLE_KVER@.tar.gz"
+fi
+bash "$PDIR/boot.sh"
+    </INLINE>
+  </FILE>
+
+  <FILE Run="/bin/bash" Method="remove">
+    <INLINE>
+KVER=$(uname -r)
+if lsmod | grep -q '^pm80xx_tachyon '; then
+  rmmod pm80xx_tachyon
+fi
+rm -f /lib/modules/$KVER/extra/pm80xx_tachyon.ko
+depmod -a "$KVER" 2&gt;/dev/null || true
+rm -rf /boot/config/plugins/pm80xx-tachyon
+rm -f /var/log/pm80xx-tachyon.log
+echo "pm80xx-tachyon uninstalled"
+    </INLINE>
+  </FILE>
+</PLUGIN>

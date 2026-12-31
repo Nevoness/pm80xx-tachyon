@@ -1,0 +1,5 @@
+*.ko
+dist/
+logs/
+build.log
+build-unraid.log

@@ -1,0 +1,116 @@
+#!/bin/bash
+# pm80xx-tachyon Unraid boot helper
+# Loads a prebuilt pm80xx_tachyon module matching the running kernel.
+# Never blocks boot; failures are logged and exit 0.
+
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+PLUGIN_DIR="${PM80XX_PLUGIN_DIR:-/boot/config/plugins/pm80xx-tachyon}"
+CFG="$PLUGIN_DIR/pm80xx-tachyon.cfg"
+LOG="${PM80XX_LOG:-/var/log/pm80xx-tachyon.log}"
+MODNAME="pm80xx_tachyon"
+DEFAULT_FEED_BASE="@DEFAULT_FEED_BASE@"
+FEED_BASE="$DEFAULT_FEED_BASE"
+KVER="${PM80XX_KVER:-$(uname -r)}"
+BUNDLE_DIR="$PLUGIN_DIR/bundles"
+BUNDLE="$BUNDLE_DIR/pm80xx-tachyon-$KVER.tar.gz"
+INSTALL_DIR="${PM80XX_INSTALL_DIR:-/lib/modules/$KVER/extra}"
+INSTALL_PATH="$INSTALL_DIR/$MODNAME.ko"
+PCI_ALIAS="pci:v000011F8d00008072"
+
+log() {
+    printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG" 2>/dev/null || true
+}
+
+[ -d "$(dirname "$LOG")" ] || mkdir -p "$(dirname "$LOG")" 2>/dev/null || true
+[ -d "$BUNDLE_DIR" ] || mkdir -p "$BUNDLE_DIR" 2>/dev/null || true
+[ -f "$CFG" ] && . "$CFG" 2>/dev/null || true
+[ -n "${FEED_BASE:-}" ] || FEED_BASE="$DEFAULT_FEED_BASE"
+
+# If the stock kernel already claims this exact PCI ID, do not load our copy.
+if grep -aq "$PCI_ALIAS" "/lib/modules/$KVER/modules.builtin.modinfo" 2>/dev/null || \
+   modinfo -F alias pm80xx 2>/dev/null | grep -q "$PCI_ALIAS"; then
+    log "stock pm80xx already supports $PCI_ALIAS on $KVER; skipping custom module"
+    exit 0
+fi
+
+if lsmod 2>/dev/null | grep -q "^$MODNAME "; then
+    log "$MODNAME already loaded"
+    exit 0
+fi
+
+# Download a matching bundle if it is not already cached on the flash drive.
+if [ ! -f "$BUNDLE" ] && [ -n "$FEED_BASE" ]; then
+    URL="${FEED_BASE%/}/$KVER/pm80xx-tachyon-$KVER.tar.gz"
+    TMPDL="$(mktemp -d /tmp/pm80xx-tachyon-dl.XXXXXX)" || TMPDL=""
+    if [ -n "$TMPDL" ] && curl -fsSL --retry 3 --connect-timeout 15 --max-time 180 \
+        -o "$TMPDL/bundle.tar.gz" "$URL" && \
+       curl -fsSL --retry 3 --connect-timeout 15 --max-time 60 \
+        -o "$TMPDL/bundle.sha256" "$URL.sha256"; then
+        WANT="$(awk '{print $1}' "$TMPDL/bundle.sha256" | head -1)"
+        GOT="$(sha256sum "$TMPDL/bundle.tar.gz" | awk '{print $1}')"
+        if [ -n "$WANT" ] && [ "$WANT" = "$GOT" ]; then
+            mkdir -p "$BUNDLE_DIR" && mv "$TMPDL/bundle.tar.gz" "$BUNDLE"
+            log "downloaded bundle for $KVER from $URL"
+        else
+            log "checksum mismatch for bundle from $URL"
+        fi
+    else
+        log "no bundle available for $KVER at $URL"
+    fi
+    [ -n "$TMPDL" ] && rm -rf "$TMPDL"
+fi
+
+if [ ! -f "$BUNDLE" ]; then
+    log "no pm80xx-tachyon bundle for kernel $KVER; HBA disks will not be available"
+    exit 0
+fi
+
+TMP="$(mktemp -d /tmp/pm80xx-tachyon.XXXXXX)" || { log "mktemp failed"; exit 0; }
+cleanup() { rm -rf "$TMP"; }
+trap cleanup EXIT
+
+if ! tar -xzf "$BUNDLE" -C "$TMP" pm80xx_tachyon.ko pm80xx_tachyon.ko.sha256 2>/dev/null; then
+    log "bundle $BUNDLE is corrupt or missing pm80xx_tachyon.ko"
+    exit 0
+fi
+
+if ! (cd "$TMP" && sha256sum -c pm80xx_tachyon.ko.sha256 >/dev/null 2>&1); then
+    log "module checksum failed for $BUNDLE"
+    exit 0
+fi
+
+MOD="$TMP/pm80xx_tachyon.ko"
+MOD_VERMAGIC="$(modinfo -F vermagic "$MOD" 2>/dev/null | awk '{print $1}')"
+if [ "$MOD_VERMAGIC" != "$KVER" ]; then
+    log "module vermagic '$MOD_VERMAGIC' does not match running kernel '$KVER'"
+    exit 0
+fi
+if ! modinfo -F alias "$MOD" 2>/dev/null | grep -q "$PCI_ALIAS"; then
+    log "module does not advertise $PCI_ALIAS"
+    exit 0
+fi
+
+if [ "${PM80XX_DRY_RUN:-0}" = "1" ]; then
+    log "DRY_RUN: would install $MOD to $INSTALL_PATH and modprobe $MODNAME"
+    exit 0
+fi
+
+mkdir -p "$INSTALL_DIR" || { log "cannot create $INSTALL_DIR"; exit 0; }
+cp -f "$MOD" "$INSTALL_PATH" || { log "cannot copy module to $INSTALL_PATH"; exit 0; }
+if ! depmod -a "$KVER" >/dev/null 2>&1; then
+    log "depmod failed for $KVER"
+    rm -f "$INSTALL_PATH"
+    exit 0
+fi
+# Dependencies are built-in on current Unraid, but keep this safe if that changes.
+modprobe libsas >/dev/null 2>&1 || true
+modprobe scsi_transport_sas >/dev/null 2>&1 || true
+if ! modprobe "$MODNAME" >/dev/null 2>&1; then
+    log "modprobe $MODNAME failed for $KVER"
+    rm -f "$INSTALL_PATH"
+    depmod -a "$KVER" >/dev/null 2>&1 || true
+    exit 0
+fi
+log "loaded $MODNAME for $KVER"
+exit 0

@@ -1,0 +1,38 @@
+--- /tmp/opencode/upstream-v7.4-rc5/Makefile	2026-12-31 01:01:45.792527861 +0100
++++ driver/Makefile	2026-12-31 00:53:48.681026374 +0100
+@@ -6,11 +6,11 @@
+ 
+ CONTEXT_ANALYSIS := y
+ 
+-obj-$(CONFIG_SCSI_PM8001) += pm80xx.o
++obj-m += pm80xx_tachyon.o
+ 
+ CFLAGS_pm80xx_tracepoints.o := -I$(src)
+ 
+-pm80xx-y += pm8001_init.o \
++pm80xx_tachyon-y += pm8001_init.o \
+ 		pm8001_sas.o  \
+ 		pm8001_ctl.o  \
+ 		pm8001_hwi.o  \
+--- /tmp/opencode/upstream-v7.4-rc5/pm8001_sas.h	2026-12-31 01:01:45.942997708 +0100
++++ driver/pm8001_sas.h	2026-12-31 00:53:48.681026374 +0100
+@@ -58,7 +58,7 @@
+ #include <linux/blk-mq.h>
+ #include "pm8001_defs.h"
+ 
+-#define DRV_NAME		"pm80xx"
++#define DRV_NAME		"pm80xx_tachyon"
+ #define DRV_VERSION		"0.1.40"
+ #define PM8001_FAIL_LOGGING	0x01 /* Error message logging */
+ #define PM8001_INIT_LOGGING	0x02 /* driver init logging */
+--- /tmp/opencode/upstream-v7.4-rc5/pm8001_init.c	2026-12-31 01:01:46.115997662 +0100
++++ driver/pm8001_init.c	2026-12-31 00:53:48.681026374 +0100
+@@ -1460,6 +1460,8 @@
+ 	{ PCI_VDEVICE(ADAPTEC2, 0x8076), chip_8076 },
+ 	{ PCI_VDEVICE(PMC_Sierra, 0x8077), chip_8077 },
+ 	{ PCI_VDEVICE(ADAPTEC2, 0x8077), chip_8077 },
++	/* Generic PMC-Sierra PM8072 ID (e.g. Dell/Microsemi ASA-80165H) */
++	{ PCI_VDEVICE(PMC_Sierra, 0x8072), chip_8072 },
+ 	{ PCI_VENDOR_ID_ADAPTEC2, 0x8081,
+ 		PCI_VENDOR_ID_ADAPTEC2, 0x0400, 0, 0, chip_8001 },
+ 	{ PCI_VENDOR_ID_ADAPTEC2, 0x8081,
