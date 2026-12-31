@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
 # Build a per-kernel Unraid bundle for pm80xx_tachyon.
 # Usage: scripts/build-unraid-bundle.sh <unraid-version> [output-dir]
 # Example: scripts/build-unraid-bundle.sh 7.4.1 dist

@@ -1,4 +1,5 @@
 <?xml version="1.0" standalone="yes"?>
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
 <PLUGIN name="pm80xx-tachyon" author="pm80xx-tachyon contributors" version="@PLUGIN_VERSION@" pluginURL="@PLUGIN_URL@" min="7.3.0">
   <CHANGES>
 ###@PLUGIN_VERSION@

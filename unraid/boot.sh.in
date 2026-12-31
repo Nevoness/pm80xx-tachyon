@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-2.0-only
 # pm80xx-tachyon Unraid boot helper
 # Loads a prebuilt pm80xx_tachyon module matching the running kernel.
 # Never blocks boot; failures are logged and exit 0.

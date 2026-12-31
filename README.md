@@ -84,6 +84,10 @@ One-time / occasional writes:
 
 All logs go to `/var/log` (RAM), not flash.
 
+## License
+
+GPL-2.0-only. See [LICENSE](LICENSE). The driver source retains the upstream Linux kernel SPDX headers and attribution.
+
 ## Files
 
 - `driver/` — v7.4-rc5 `drivers/scsi/pm8001` source with the PM8072 ID patch.
